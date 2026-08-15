@@ -200,16 +200,23 @@ PowerSensorTreeForm::PowerSensorTreeForm(PowerMonitorPlugin* owner)
     tree_->Dock = DockStyle::Fill;
     tree_->HideSelection = false;
     tree_->ShowNodeToolTips = true;
+    tree_->MouseDown += gcnew MouseEventHandler(this, &PowerSensorTreeForm::OnTreeMouseDown);
     tree_->NodeMouseDoubleClick += gcnew TreeNodeMouseClickEventHandler(this, &PowerSensorTreeForm::OnNodeDoubleClick);
     tree_->AfterSelect += gcnew TreeViewEventHandler(this, &PowerSensorTreeForm::OnNodeSelect);
 
     contextMenu_ = gcnew System::Windows::Forms::ContextMenuStrip();
-    ToolStripMenuItem^ addItem = gcnew ToolStripMenuItem(L"Add to TrafficMonitor");
-    addItem->Click += gcnew EventHandler(this, &PowerSensorTreeForm::OnAddClick);
-    ToolStripMenuItem^ removeItem = gcnew ToolStripMenuItem(L"Remove from TrafficMonitor");
-    removeItem->Click += gcnew EventHandler(this, &PowerSensorTreeForm::OnRemoveClick);
-    contextMenu_->Items->Add(addItem);
-    contextMenu_->Items->Add(removeItem);
+    addMenuItem_ = gcnew ToolStripMenuItem(L"Add to TrafficMonitor");
+    addMenuItem_->Click += gcnew EventHandler(this, &PowerSensorTreeForm::OnAddClick);
+    removeMenuItem_ = gcnew ToolStripMenuItem(L"Remove from TrafficMonitor");
+    removeMenuItem_->Click += gcnew EventHandler(this, &PowerSensorTreeForm::OnRemoveClick);
+    showInTreeMenuItem_ = gcnew ToolStripMenuItem(L"Show in sensor tree");
+    showInTreeMenuItem_->Click += gcnew EventHandler(this, &PowerSensorTreeForm::OnShowInTreeClick);
+    contextMenu_->Items->Add(addMenuItem_);
+    contextMenu_->Items->Add(removeMenuItem_);
+    contextMenu_->Items->Add(gcnew ToolStripSeparator());
+    contextMenu_->Items->Add(showInTreeMenuItem_);
+    contextMenu_->Opening += gcnew System::ComponentModel::CancelEventHandler(
+        this, &PowerSensorTreeForm::OnContextMenuOpening);
     tree_->ContextMenuStrip = contextMenu_;
 
     status_ = gcnew Label();
@@ -307,14 +314,14 @@ void PowerSensorTreeForm::BuildTree()
     tree_->Nodes->Clear();
     selectedRoot_ = tree_->Nodes->Add(String::Format(L"Selected readings ({0})", owner_->ItemCount()));
     selectedRoot_->NodeFont = gcnew Drawing::Font(tree_->Font, Drawing::FontStyle::Bold);
-    TreeNode^ allSensorsRoot = tree_->Nodes->Add(L"All sensors");
+    allSensorsRoot_ = tree_->Nodes->Add(L"All sensors");
     Computer^ computer = owner_->GetComputer();
     if (computer != nullptr)
     {
         for each (IHardware ^ hardware in computer->Hardware)
         {
             AddSelectedNodes(selectedRoot_->Nodes, hardware);
-            AddHardwareNode(allSensorsRoot->Nodes, hardware);
+            AddHardwareNode(allSensorsRoot_->Nodes, hardware);
         }
     }
     selectedRoot_->Expand();
@@ -410,6 +417,45 @@ void PowerSensorTreeForm::RemoveSelectedSensor()
     }
 }
 
+void PowerSensorTreeForm::ShowSelectedSensorInTree()
+{
+    if (tree_->SelectedNode == nullptr || allSensorsRoot_ == nullptr)
+        return;
+
+    ISensor^ sensor = dynamic_cast<ISensor^>(tree_->SelectedNode->Tag);
+    TreeNode^ target = FindSensorNode(allSensorsRoot_->Nodes, sensor);
+    if (target == nullptr)
+        return;
+
+    for (TreeNode^ ancestor = target->Parent; ancestor != nullptr; ancestor = ancestor->Parent)
+        ancestor->Expand();
+    tree_->SelectedNode = target;
+    target->EnsureVisible();
+    tree_->Focus();
+    status_->Text = String::Format(L"Located {0} in the sensor tree.", sensor->Name);
+}
+
+TreeNode^ PowerSensorTreeForm::FindSensorNode(TreeNodeCollection^ nodes, ISensor^ sensor)
+{
+    if (sensor == nullptr)
+        return nullptr;
+    for each (TreeNode ^ node in nodes)
+    {
+        if (Object::ReferenceEquals(node->Tag, sensor))
+            return node;
+        TreeNode^ match = FindSensorNode(node->Nodes, sensor);
+        if (match != nullptr)
+            return match;
+    }
+    return nullptr;
+}
+
+void PowerSensorTreeForm::OnTreeMouseDown(Object^, MouseEventArgs^ e)
+{
+    if (e != nullptr && e->Button == System::Windows::Forms::MouseButtons::Right)
+        tree_->SelectedNode = tree_->GetNodeAt(e->Location);
+}
+
 void PowerSensorTreeForm::OnNodeDoubleClick(Object^, TreeNodeMouseClickEventArgs^)
 {
     if (tree_->SelectedNode == nullptr)
@@ -426,6 +472,22 @@ void PowerSensorTreeForm::OnNodeSelect(Object^, TreeViewEventArgs^ e)
     UpdateEditor(e == nullptr || e->Node == nullptr ? nullptr : dynamic_cast<ISensor^>(e->Node->Tag));
 }
 
+void PowerSensorTreeForm::OnContextMenuOpening(Object^, System::ComponentModel::CancelEventArgs^ e)
+{
+    TreeNode^ node = tree_->SelectedNode;
+    ISensor^ sensor = node == nullptr ? nullptr : dynamic_cast<ISensor^>(node->Tag);
+    if (sensor == nullptr)
+    {
+        e->Cancel = true;
+        return;
+    }
+
+    const bool selected = owner_->ContainsSensor(sensor);
+    addMenuItem_->Enabled = !selected;
+    removeMenuItem_->Enabled = selected;
+    showInTreeMenuItem_->Enabled = node->Parent == selectedRoot_;
+}
+
 void PowerSensorTreeForm::OnAddClick(Object^, EventArgs^)
 {
     AddSelectedSensor();
@@ -434,6 +496,11 @@ void PowerSensorTreeForm::OnAddClick(Object^, EventArgs^)
 void PowerSensorTreeForm::OnRemoveClick(Object^, EventArgs^)
 {
     RemoveSelectedSensor();
+}
+
+void PowerSensorTreeForm::OnShowInTreeClick(Object^, EventArgs^)
+{
+    ShowSelectedSensorInTree();
 }
 
 void PowerSensorTreeForm::OnApplyClick(Object^, EventArgs^)
@@ -587,7 +654,7 @@ const wchar_t* PowerMonitorPlugin::GetInfo(PluginInfoIndex index)
     case TMI_DESCRIPTION: return L"Displays power readings and any LibreHardwareMonitor sensor.";
     case TMI_AUTHOR: return L"xyqyear";
     case TMI_COPYRIGHT: return L"Copyright (c) 2026 xyqyear";
-    case TMI_VERSION: return L"1.1.1";
+    case TMI_VERSION: return L"1.1.2";
     case TMI_URL: return L"https://github.com/xyqyear/TrafficMonitorPowerMonitor";
     default: return L"";
     }
@@ -732,7 +799,7 @@ void PowerMonitorPlugin::AddAutomaticDefaults()
         }
         else if (IsHardwareGroup(hardware, HardwareType::GpuNvidia))
         {
-            const std::array<const wchar_t*, 3> preference{L"GPU Power", L"GPU Board Power", L"GPU Package"};
+            const std::array<const wchar_t*, 3> preference{L"GPU Package", L"GPU Power", L"GPU Board Power"};
             for (const wchar_t* name : preference)
             {
                 for each (ISensor ^ sensor in hardware->Sensors)

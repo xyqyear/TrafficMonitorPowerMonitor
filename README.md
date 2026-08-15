@@ -6,6 +6,7 @@ TrafficMonitor Power Monitor is a standalone TrafficMonitor plugin for displayin
 
 - Automatically selects common CPU and GPU power sensors on first run.
 - Shows selected readings in an expanded summary at the top of the options tree.
+- Jumps from a selected reading to its location in the complete sensor tree.
 - Provides a complete LibreHardwareMonitor sensor tree.
 - Supports adding and removing any available reading.
 - Supports custom aliases and unit suffixes for every selected reading.
@@ -21,7 +22,7 @@ Automatic selection priorities:
 | --- | --- |
 | Intel CPU | `CPU Package` |
 | AMD CPU | `Package` |
-| NVIDIA GPU | `GPU Power`, `GPU Board Power`, `GPU Package` |
+| NVIDIA GPU | `GPU Package`, `GPU Power`, `GPU Board Power` |
 | AMD GPU | `GPU Package`, `GPU PPT` |
 | Intel GPU | `GPU Total`, `GPU Package`, `GPU Power` |
 
@@ -38,7 +39,7 @@ LibreHardwareMonitor does not currently expose a generic whole-motherboard power
 5. Open `Options` > `General Settings` > `Advanced` > `Plugin Management`.
 6. Select `Power Monitor` and open its options.
 7. Use the expanded `Selected readings` branch to review enabled readings immediately.
-8. Select a reading to edit its alias or unit, or restore its defaults.
+8. Select a reading to edit its alias or unit, restore its defaults, or right-click it to locate it in the complete sensor tree.
 9. Expand `All sensors` and double-click a sensor to add or remove it.
 10. Restart TrafficMonitor after changing the plugin settings.
 
@@ -70,7 +71,7 @@ Requirements:
 ```powershell
 ./scripts/Restore-Dependencies.ps1
 msbuild TrafficMonitorPowerMonitor.sln -p:Configuration=Release -p:Platform=x64
-./scripts/Package.ps1 -Platform x64 -Version 1.1.1
+./scripts/Package.ps1 -Platform x64 -Version 1.1.2
 ```
 
 Use `Win32` for the x86 build.

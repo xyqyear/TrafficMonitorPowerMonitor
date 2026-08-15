@@ -92,6 +92,7 @@ private:
     PowerMonitorPlugin* owner_;
     TreeView^ tree_;
     TreeNode^ selectedRoot_;
+    TreeNode^ allSensorsRoot_;
     Label^ status_;
     Label^ aliasLabel_;
     Label^ unitLabel_;
@@ -102,6 +103,9 @@ private:
     Button^ resetAllButton_;
     Button^ closeButton_;
     System::Windows::Forms::ContextMenuStrip^ contextMenu_;
+    ToolStripMenuItem^ addMenuItem_;
+    ToolStripMenuItem^ removeMenuItem_;
+    ToolStripMenuItem^ showInTreeMenuItem_;
     bool changed_{};
 
     void BuildTree();
@@ -110,12 +114,17 @@ private:
     void UpdateSelectedNodeText(ISensor^ sensor);
     void UpdateAllSelectedNodeText();
     void UpdateEditor(ISensor^ sensor);
+    TreeNode^ FindSensorNode(TreeNodeCollection^ nodes, ISensor^ sensor);
     void AddSelectedSensor();
     void RemoveSelectedSensor();
+    void ShowSelectedSensorInTree();
+    void OnTreeMouseDown(Object^ sender, MouseEventArgs^ e);
     void OnNodeDoubleClick(Object^ sender, TreeNodeMouseClickEventArgs^ e);
     void OnNodeSelect(Object^ sender, TreeViewEventArgs^ e);
+    void OnContextMenuOpening(Object^ sender, System::ComponentModel::CancelEventArgs^ e);
     void OnAddClick(Object^ sender, EventArgs^ e);
     void OnRemoveClick(Object^ sender, EventArgs^ e);
+    void OnShowInTreeClick(Object^ sender, EventArgs^ e);
     void OnApplyClick(Object^ sender, EventArgs^ e);
     void OnResetClick(Object^ sender, EventArgs^ e);
     void OnResetAllClick(Object^ sender, EventArgs^ e);
