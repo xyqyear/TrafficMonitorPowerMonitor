@@ -71,6 +71,13 @@ namespace
         return unit.empty() ? L"000.0" : L"000.0 " + unit;
     }
 
+    std::wstring LabelText(const std::wstring& label)
+    {
+        if (!label.empty() && label.back() == L':')
+            return label;
+        return label + L':';
+    }
+
     bool EqualsAny(String^ value, const std::initializer_list<const wchar_t*>& candidates)
     {
         for (const wchar_t* candidate : candidates)
@@ -105,6 +112,7 @@ PowerMonitorItem::PowerMonitorItem(std::wstring identifier, std::wstring display
       defaultUnit_(std::move(defaultUnit)),
       label_(defaultLabel_),
       unit_(defaultUnit_),
+      labelText_(LabelText(label_)),
       sampleText_(SampleValue(sensorType, unit_)),
       sensorType_(sensorType)
 {
@@ -122,7 +130,7 @@ const wchar_t* PowerMonitorItem::GetItemId() const
 
 const wchar_t* PowerMonitorItem::GetItemLableText() const
 {
-    return label_.c_str();
+    return labelText_.c_str();
 }
 
 const wchar_t* PowerMonitorItem::GetItemValueText() const
@@ -140,6 +148,7 @@ void PowerMonitorItem::SetDisplaySettings(std::wstring label, std::wstring unit)
 {
     label_ = label.empty() ? defaultLabel_ : std::move(label);
     unit_ = unit.empty() ? defaultUnit_ : std::move(unit);
+    labelText_ = LabelText(label_);
     sampleText_ = SampleValue(sensorType_, unit_);
 }
 
@@ -147,6 +156,7 @@ void PowerMonitorItem::ResetDisplaySettings()
 {
     label_ = defaultLabel_;
     unit_ = defaultUnit_;
+    labelText_ = LabelText(label_);
     sampleText_ = SampleValue(sensorType_, unit_);
 }
 
@@ -577,7 +587,7 @@ const wchar_t* PowerMonitorPlugin::GetInfo(PluginInfoIndex index)
     case TMI_DESCRIPTION: return L"Displays power readings and any LibreHardwareMonitor sensor.";
     case TMI_AUTHOR: return L"xyqyear";
     case TMI_COPYRIGHT: return L"Copyright (c) 2026 xyqyear";
-    case TMI_VERSION: return L"1.1.0";
+    case TMI_VERSION: return L"1.1.1";
     case TMI_URL: return L"https://github.com/xyqyear/TrafficMonitorPowerMonitor";
     default: return L"";
     }
@@ -722,7 +732,7 @@ void PowerMonitorPlugin::AddAutomaticDefaults()
         }
         else if (IsHardwareGroup(hardware, HardwareType::GpuNvidia))
         {
-            const std::array<const wchar_t*, 3> preference{L"GPU Board Power", L"GPU Package", L"GPU Power"};
+            const std::array<const wchar_t*, 3> preference{L"GPU Power", L"GPU Board Power", L"GPU Package"};
             for (const wchar_t* name : preference)
             {
                 for each (ISensor ^ sensor in hardware->Sensors)

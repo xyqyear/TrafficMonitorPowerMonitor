@@ -74,6 +74,7 @@ private:
     std::wstring defaultUnit_;
     std::wstring label_;
     std::wstring unit_;
+    std::wstring labelText_;
     std::wstring valueText_{L"--"};
     std::wstring sampleText_{L"000.0 W"};
     int sensorType_{};

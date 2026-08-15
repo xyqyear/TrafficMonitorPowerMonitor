@@ -21,11 +21,11 @@ Automatic selection priorities:
 | --- | --- |
 | Intel CPU | `CPU Package` |
 | AMD CPU | `Package` |
-| NVIDIA GPU | `GPU Board Power`, `GPU Package`, `GPU Power` |
+| NVIDIA GPU | `GPU Power`, `GPU Board Power`, `GPU Package` |
 | AMD GPU | `GPU Package`, `GPU PPT` |
 | Intel GPU | `GPU Total`, `GPU Package`, `GPU Power` |
 
-Common package-power readings use `CPU` or `GPU` as their default alias and `W` as their default unit. Other readings use the LibreHardwareMonitor sensor name and the standard unit for their sensor type.
+Common package-power readings use `CPU:` or `GPU:` as their default display label and `W` as their default unit. Other readings use the LibreHardwareMonitor sensor name followed by `:` and the standard unit for their sensor type.
 
 LibreHardwareMonitor does not currently expose a generic whole-motherboard power reading. Supported PSU or external power-monitor readings remain available in the full sensor tree.
 
@@ -70,7 +70,7 @@ Requirements:
 ```powershell
 ./scripts/Restore-Dependencies.ps1
 msbuild TrafficMonitorPowerMonitor.sln -p:Configuration=Release -p:Platform=x64
-./scripts/Package.ps1 -Platform x64 -Version 1.1.0
+./scripts/Package.ps1 -Platform x64 -Version 1.1.1
 ```
 
 Use `Win32` for the x86 build.
