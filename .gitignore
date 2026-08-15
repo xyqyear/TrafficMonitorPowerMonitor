@@ -1,0 +1,9 @@
+/.deps/
+/bin/
+/obj/
+/dist/
+/.vs/
+*.user
+*.suo
+*.VC.db
+*.VC.VC.opendb
