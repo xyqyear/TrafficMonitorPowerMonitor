@@ -55,9 +55,9 @@ namespace
         }
     }
 
-    std::wstring FormatValue(float value, int sensorType)
+    std::wstring FormatValue(float value, int sensorType, const std::wstring& unitOverride = {})
     {
-        const std::wstring unit = UnitForType(sensorType);
+        const std::wstring unit = unitOverride.empty() ? UnitForType(sensorType) : unitOverride;
         std::wostringstream stream;
         stream << std::fixed << std::setprecision(1) << value;
         if (!unit.empty())
@@ -65,9 +65,9 @@ namespace
         return stream.str();
     }
 
-    std::wstring SampleValue(int sensorType)
+    std::wstring SampleValue(int sensorType, const std::wstring& unitOverride = {})
     {
-        const std::wstring unit = UnitForType(sensorType);
+        const std::wstring unit = unitOverride.empty() ? UnitForType(sensorType) : unitOverride;
         return unit.empty() ? L"000.0" : L"000.0 " + unit;
     }
 
@@ -96,12 +96,16 @@ void PowerUpdateVisitor::VisitHardware(IHardware^ hardware)
         subHardware->Accept(this);
 }
 
-PowerMonitorItem::PowerMonitorItem(std::wstring identifier, std::wstring displayName, std::wstring label, int sensorType)
+PowerMonitorItem::PowerMonitorItem(std::wstring identifier, std::wstring displayName, std::wstring defaultLabel,
+                                   std::wstring defaultUnit, int sensorType)
     : identifier_(std::move(identifier)),
       itemId_(L"tm_power_" + identifier_),
       displayName_(std::move(displayName)),
-      label_(std::move(label)),
-      sampleText_(SampleValue(sensorType)),
+      defaultLabel_(std::move(defaultLabel)),
+      defaultUnit_(std::move(defaultUnit)),
+      label_(defaultLabel_),
+      unit_(defaultUnit_),
+      sampleText_(SampleValue(sensorType, unit_)),
       sensorType_(sensorType)
 {
 }
@@ -132,6 +136,20 @@ const wchar_t* PowerMonitorItem::GetItemValueSampleText() const
     return sampleText_.c_str();
 }
 
+void PowerMonitorItem::SetDisplaySettings(std::wstring label, std::wstring unit)
+{
+    label_ = label.empty() ? defaultLabel_ : std::move(label);
+    unit_ = unit.empty() ? defaultUnit_ : std::move(unit);
+    sampleText_ = SampleValue(sensorType_, unit_);
+}
+
+void PowerMonitorItem::ResetDisplaySettings()
+{
+    label_ = defaultLabel_;
+    unit_ = defaultUnit_;
+    sampleText_ = SampleValue(sensorType_, unit_);
+}
+
 int PowerMonitorItem::IsDrawResourceUsageGraph() const
 {
     return static_cast<SensorType>(sensorType_) == SensorType::Load;
@@ -154,7 +172,7 @@ void PowerMonitorItem::Update(ISensor^ sensor)
     }
 
     const float value = sensor->Value.Value;
-    valueText_ = FormatValue(value, sensorType_);
+    valueText_ = FormatValue(value, sensorType_, unit_);
     graphValue_ = static_cast<SensorType>(sensorType_) == SensorType::Load
         ? std::clamp(value / 100.0f, 0.0f, 1.0f)
         : 0.0f;
@@ -165,7 +183,7 @@ PowerSensorTreeForm::PowerSensorTreeForm(PowerMonitorPlugin* owner)
 {
     Text = L"TrafficMonitor Power Monitor";
     StartPosition = FormStartPosition::CenterParent;
-    MinimumSize = Drawing::Size(640, 420);
+    MinimumSize = Drawing::Size(760, 520);
     Size = Drawing::Size(900, 640);
 
     tree_ = gcnew TreeView();
@@ -173,6 +191,7 @@ PowerSensorTreeForm::PowerSensorTreeForm(PowerMonitorPlugin* owner)
     tree_->HideSelection = false;
     tree_->ShowNodeToolTips = true;
     tree_->NodeMouseDoubleClick += gcnew TreeNodeMouseClickEventHandler(this, &PowerSensorTreeForm::OnNodeDoubleClick);
+    tree_->AfterSelect += gcnew TreeViewEventHandler(this, &PowerSensorTreeForm::OnNodeSelect);
 
     contextMenu_ = gcnew System::Windows::Forms::ContextMenuStrip();
     ToolStripMenuItem^ addItem = gcnew ToolStripMenuItem(L"Add to TrafficMonitor");
@@ -187,6 +206,70 @@ PowerSensorTreeForm::PowerSensorTreeForm(PowerMonitorPlugin* owner)
     status_->AutoSize = true;
     status_->Anchor = AnchorStyles::Left | AnchorStyles::Top;
     status_->Location = Drawing::Point(12, 12);
+
+    aliasLabel_ = gcnew Label();
+    aliasLabel_->Text = L"Alias";
+    aliasLabel_->AutoSize = true;
+    aliasLabel_->Anchor = AnchorStyles::Right;
+
+    aliasText_ = gcnew TextBox();
+    aliasText_->Dock = DockStyle::Fill;
+    aliasText_->MaxLength = 64;
+    aliasText_->Enabled = false;
+
+    unitLabel_ = gcnew Label();
+    unitLabel_->Text = L"Unit";
+    unitLabel_->AutoSize = true;
+    unitLabel_->Anchor = AnchorStyles::Right;
+
+    unitText_ = gcnew TextBox();
+    unitText_->Dock = DockStyle::Fill;
+    unitText_->MaxLength = 16;
+    unitText_->Enabled = false;
+
+    applyButton_ = gcnew Button();
+    applyButton_->Text = L"Apply";
+    applyButton_->AutoSize = true;
+    applyButton_->Enabled = false;
+    applyButton_->Click += gcnew EventHandler(this, &PowerSensorTreeForm::OnApplyClick);
+
+    resetButton_ = gcnew Button();
+    resetButton_->Text = L"Restore selected";
+    resetButton_->AutoSize = true;
+    resetButton_->Enabled = false;
+    resetButton_->Click += gcnew EventHandler(this, &PowerSensorTreeForm::OnResetClick);
+
+    resetAllButton_ = gcnew Button();
+    resetAllButton_->Text = L"Restore all";
+    resetAllButton_->AutoSize = true;
+    resetAllButton_->Click += gcnew EventHandler(this, &PowerSensorTreeForm::OnResetAllClick);
+
+    FlowLayoutPanel^ appearanceActions = gcnew FlowLayoutPanel();
+    appearanceActions->Dock = DockStyle::Fill;
+    appearanceActions->AutoSize = true;
+    appearanceActions->FlowDirection = FlowDirection::LeftToRight;
+    appearanceActions->Controls->Add(applyButton_);
+    appearanceActions->Controls->Add(resetButton_);
+    appearanceActions->Controls->Add(resetAllButton_);
+
+    TableLayoutPanel^ appearance = gcnew TableLayoutPanel();
+    appearance->Dock = DockStyle::Bottom;
+    appearance->Height = 88;
+    appearance->Padding = System::Windows::Forms::Padding(8);
+    appearance->ColumnCount = 4;
+    appearance->RowCount = 2;
+    appearance->ColumnStyles->Add(gcnew ColumnStyle(SizeType::AutoSize));
+    appearance->ColumnStyles->Add(gcnew ColumnStyle(SizeType::Percent, 70));
+    appearance->ColumnStyles->Add(gcnew ColumnStyle(SizeType::AutoSize));
+    appearance->ColumnStyles->Add(gcnew ColumnStyle(SizeType::Percent, 30));
+    appearance->RowStyles->Add(gcnew RowStyle(SizeType::Absolute, 30));
+    appearance->RowStyles->Add(gcnew RowStyle(SizeType::Absolute, 38));
+    appearance->Controls->Add(aliasLabel_, 0, 0);
+    appearance->Controls->Add(aliasText_, 1, 0);
+    appearance->Controls->Add(unitLabel_, 2, 0);
+    appearance->Controls->Add(unitText_, 3, 0);
+    appearance->Controls->Add(appearanceActions, 0, 1);
+    appearance->SetColumnSpan(appearanceActions, 4);
 
     closeButton_ = gcnew Button();
     closeButton_->Text = L"Close";
@@ -203,6 +286,7 @@ PowerSensorTreeForm::PowerSensorTreeForm(PowerMonitorPlugin* owner)
     footer->Controls->Add(status_);
 
     Controls->Add(tree_);
+    Controls->Add(appearance);
     Controls->Add(footer);
     BuildTree();
 }
@@ -211,14 +295,38 @@ void PowerSensorTreeForm::BuildTree()
 {
     tree_->BeginUpdate();
     tree_->Nodes->Clear();
+    selectedRoot_ = tree_->Nodes->Add(String::Format(L"Selected readings ({0})", owner_->ItemCount()));
+    selectedRoot_->NodeFont = gcnew Drawing::Font(tree_->Font, Drawing::FontStyle::Bold);
+    TreeNode^ allSensorsRoot = tree_->Nodes->Add(L"All sensors");
     Computer^ computer = owner_->GetComputer();
     if (computer != nullptr)
     {
         for each (IHardware ^ hardware in computer->Hardware)
-            AddHardwareNode(tree_->Nodes, hardware);
+        {
+            AddSelectedNodes(selectedRoot_->Nodes, hardware);
+            AddHardwareNode(allSensorsRoot->Nodes, hardware);
+        }
     }
+    selectedRoot_->Expand();
+    resetAllButton_->Enabled = owner_->ItemCount() > 0;
     tree_->EndUpdate();
-    status_->Text = String::Format(L"Selected readings: {0}. Double-click a sensor to add it.", owner_->ItemCount());
+    UpdateEditor(nullptr);
+    status_->Text = String::Format(L"Selected readings: {0}", owner_->ItemCount());
+}
+
+void PowerSensorTreeForm::AddSelectedNodes(TreeNodeCollection^ nodes, IHardware^ hardware)
+{
+    for each (ISensor ^ sensor in hardware->Sensors)
+    {
+        if (!owner_->ContainsSensor(sensor))
+            continue;
+        TreeNode^ node = nodes->Add(SelectedSensorText(sensor));
+        node->Tag = sensor;
+        node->ToolTipText = owner_->SensorDisplayName(sensor);
+    }
+
+    for each (IHardware ^ subHardware in hardware->SubHardware)
+        AddSelectedNodes(nodes, subHardware);
 }
 
 void PowerSensorTreeForm::AddHardwareNode(TreeNodeCollection^ nodes, IHardware^ hardware)
@@ -260,7 +368,7 @@ void PowerSensorTreeForm::AddSelectedSensor()
     if (owner_->AddSensor(sensor))
     {
         changed_ = true;
-        tree_->SelectedNode->NodeFont = gcnew Drawing::Font(tree_->Font, Drawing::FontStyle::Bold);
+        BuildTree();
         status_->Text = String::Format(L"Added {0}. Selected readings: {1}. Restart TrafficMonitor to apply.",
                                        sensor->Name, owner_->ItemCount());
     }
@@ -282,7 +390,7 @@ void PowerSensorTreeForm::RemoveSelectedSensor()
     if (owner_->RemoveSensor(sensor))
     {
         changed_ = true;
-        tree_->SelectedNode->NodeFont = tree_->Font;
+        BuildTree();
         status_->Text = String::Format(L"Removed {0}. Selected readings: {1}. Restart TrafficMonitor to apply.",
                                        sensor->Name, owner_->ItemCount());
     }
@@ -303,6 +411,11 @@ void PowerSensorTreeForm::OnNodeDoubleClick(Object^, TreeNodeMouseClickEventArgs
         AddSelectedSensor();
 }
 
+void PowerSensorTreeForm::OnNodeSelect(Object^, TreeViewEventArgs^ e)
+{
+    UpdateEditor(e == nullptr || e->Node == nullptr ? nullptr : dynamic_cast<ISensor^>(e->Node->Tag));
+}
+
 void PowerSensorTreeForm::OnAddClick(Object^, EventArgs^)
 {
     AddSelectedSensor();
@@ -311,6 +424,49 @@ void PowerSensorTreeForm::OnAddClick(Object^, EventArgs^)
 void PowerSensorTreeForm::OnRemoveClick(Object^, EventArgs^)
 {
     RemoveSelectedSensor();
+}
+
+void PowerSensorTreeForm::OnApplyClick(Object^, EventArgs^)
+{
+    if (tree_->SelectedNode == nullptr)
+        return;
+    ISensor^ sensor = dynamic_cast<ISensor^>(tree_->SelectedNode->Tag);
+    if (!owner_->SetSensorDisplaySettings(sensor, aliasText_->Text, unitText_->Text))
+        return;
+
+    changed_ = true;
+    UpdateSelectedNodeText(sensor);
+    UpdateEditor(sensor);
+    status_->Text = String::Format(L"Updated {0}. Restart TrafficMonitor to apply.", sensor->Name);
+}
+
+void PowerSensorTreeForm::OnResetClick(Object^, EventArgs^)
+{
+    if (tree_->SelectedNode == nullptr)
+        return;
+    ISensor^ sensor = dynamic_cast<ISensor^>(tree_->SelectedNode->Tag);
+    if (!owner_->ResetSensorDisplaySettings(sensor))
+        return;
+
+    changed_ = true;
+    UpdateSelectedNodeText(sensor);
+    UpdateEditor(sensor);
+    status_->Text = String::Format(L"Restored defaults for {0}. Restart TrafficMonitor to apply.", sensor->Name);
+}
+
+void PowerSensorTreeForm::OnResetAllClick(Object^, EventArgs^)
+{
+    if (MessageBox::Show(L"Restore the default aliases and units for all selected readings?",
+                         L"TrafficMonitor Power Monitor", MessageBoxButtons::YesNo,
+                         MessageBoxIcon::Question) != System::Windows::Forms::DialogResult::Yes)
+        return;
+
+    owner_->ResetAllSensorDisplaySettings();
+    changed_ = true;
+    UpdateAllSelectedNodeText();
+    ISensor^ sensor = tree_->SelectedNode == nullptr ? nullptr : dynamic_cast<ISensor^>(tree_->SelectedNode->Tag);
+    UpdateEditor(sensor);
+    status_->Text = L"Restored defaults for all selected readings. Restart TrafficMonitor to apply.";
 }
 
 void PowerSensorTreeForm::OnCloseClick(Object^, EventArgs^)
@@ -322,6 +478,49 @@ String^ PowerSensorTreeForm::SensorText(ISensor^ sensor)
 {
     String^ value = sensor->Value.HasValue ? sensor->Value.Value.ToString(L"F1") : L"--";
     return String::Format(L"{0}    {1}", sensor->Name, value);
+}
+
+String^ PowerSensorTreeForm::SelectedSensorText(ISensor^ sensor)
+{
+    return String::Format(L"{0}    {1}    {2}", owner_->SensorLabel(sensor), sensor->Name,
+                          owner_->SensorValueText(sensor));
+}
+
+void PowerSensorTreeForm::UpdateSelectedNodeText(ISensor^ sensor)
+{
+    if (selectedRoot_ == nullptr || sensor == nullptr)
+        return;
+    for each (TreeNode ^ node in selectedRoot_->Nodes)
+    {
+        if (Object::ReferenceEquals(node->Tag, sensor))
+        {
+            node->Text = SelectedSensorText(sensor);
+            break;
+        }
+    }
+}
+
+void PowerSensorTreeForm::UpdateAllSelectedNodeText()
+{
+    if (selectedRoot_ == nullptr)
+        return;
+    for each (TreeNode ^ node in selectedRoot_->Nodes)
+    {
+        ISensor^ sensor = dynamic_cast<ISensor^>(node->Tag);
+        if (sensor != nullptr)
+            node->Text = SelectedSensorText(sensor);
+    }
+}
+
+void PowerSensorTreeForm::UpdateEditor(ISensor^ sensor)
+{
+    const bool enabled = sensor != nullptr && owner_->ContainsSensor(sensor);
+    aliasText_->Enabled = enabled;
+    unitText_->Enabled = enabled;
+    applyButton_->Enabled = enabled;
+    resetButton_->Enabled = enabled;
+    aliasText_->Text = enabled ? owner_->SensorLabel(sensor) : L"";
+    unitText_->Text = enabled ? owner_->SensorUnit(sensor) : L"";
 }
 
 PowerMonitorPlugin& PowerMonitorPlugin::Instance()
@@ -378,7 +577,7 @@ const wchar_t* PowerMonitorPlugin::GetInfo(PluginInfoIndex index)
     case TMI_DESCRIPTION: return L"Displays power readings and any LibreHardwareMonitor sensor.";
     case TMI_AUTHOR: return L"xyqyear";
     case TMI_COPYRIGHT: return L"Copyright (c) 2026 xyqyear";
-    case TMI_VERSION: return L"1.0.0";
+    case TMI_VERSION: return L"1.1.0";
     case TMI_URL: return L"https://github.com/xyqyear/TrafficMonitorPowerMonitor";
     default: return L"";
     }
@@ -467,7 +666,11 @@ void PowerMonitorPlugin::LoadConfig()
                 continue;
             ISensor^ sensor = FindSensor(identifier);
             if (sensor != nullptr)
-                AddSensorLocked(sensor);
+            {
+                PowerMonitorItem* item = AddSensorLocked(sensor);
+                item->SetDisplaySettings(ReadIniString(configPath_, section, L"label"),
+                                         ReadIniString(configPath_, section, L"unit"));
+            }
         }
     }
 
@@ -490,6 +693,8 @@ void PowerMonitorPlugin::SaveConfig() const
     {
         const std::wstring section = L"item" + std::to_wstring(index);
         WritePrivateProfileStringW(section.c_str(), L"identifier", items_[index]->Identifier().c_str(), configPath_.c_str());
+        WritePrivateProfileStringW(section.c_str(), L"label", items_[index]->Label().c_str(), configPath_.c_str());
+        WritePrivateProfileStringW(section.c_str(), L"unit", items_[index]->Unit().c_str(), configPath_.c_str());
     }
 }
 
@@ -617,19 +822,26 @@ bool PowerMonitorPlugin::RemoveSensor(ISensor^ sensor)
     return removed;
 }
 
-void PowerMonitorPlugin::AddSensorLocked(ISensor^ sensor)
+PowerMonitorItem* PowerMonitorPlugin::AddSensorLocked(ISensor^ sensor)
 {
     const std::wstring identifier = SensorIdentifier(sensor);
-    const auto existing = std::find_if(items_.begin(), items_.end(), [&](const auto& item)
-    {
-        return item->Identifier() == identifier;
-    });
-    if (existing != items_.end())
-        return;
+    PowerMonitorItem* existing = FindItemLocked(identifier);
+    if (existing != nullptr)
+        return existing;
 
     const std::wstring displayName = HardwareSensorName(sensor);
-    const std::wstring label = ToStdString(sensor->Name);
-    items_.push_back(std::make_unique<PowerMonitorItem>(identifier, displayName, label, DisplaySensorType(sensor)));
+    items_.push_back(std::make_unique<PowerMonitorItem>(identifier, displayName, DefaultSensorLabel(sensor),
+                                                       DefaultSensorUnit(sensor), DisplaySensorType(sensor)));
+    return items_.back().get();
+}
+
+PowerMonitorItem* PowerMonitorPlugin::FindItemLocked(const std::wstring& identifier) const
+{
+    const auto item = std::find_if(items_.begin(), items_.end(), [&](const auto& candidate)
+    {
+        return candidate->Identifier() == identifier;
+    });
+    return item == items_.end() ? nullptr : item->get();
 }
 
 bool PowerMonitorPlugin::ContainsSensor(ISensor^ sensor) const
@@ -655,11 +867,79 @@ String^ PowerMonitorPlugin::SensorDisplayName(ISensor^ sensor) const
     return sensor == nullptr ? L"" : ToManagedString(HardwareSensorName(sensor));
 }
 
+String^ PowerMonitorPlugin::SensorLabel(ISensor^ sensor) const
+{
+    if (sensor == nullptr)
+        return L"";
+    std::lock_guard lock(itemsMutex_);
+    PowerMonitorItem* item = FindItemLocked(SensorIdentifier(sensor));
+    return item == nullptr ? ToManagedString(DefaultSensorLabel(sensor)) : ToManagedString(item->Label());
+}
+
+String^ PowerMonitorPlugin::SensorUnit(ISensor^ sensor) const
+{
+    if (sensor == nullptr)
+        return L"";
+    std::lock_guard lock(itemsMutex_);
+    PowerMonitorItem* item = FindItemLocked(SensorIdentifier(sensor));
+    return item == nullptr ? ToManagedString(DefaultSensorUnit(sensor)) : ToManagedString(item->Unit());
+}
+
 String^ PowerMonitorPlugin::SensorValueText(ISensor^ sensor) const
 {
     if (sensor == nullptr || !sensor->Value.HasValue)
         return L"--";
-    return ToManagedString(FormatValue(sensor->Value.Value, DisplaySensorType(sensor)));
+    std::lock_guard lock(itemsMutex_);
+    PowerMonitorItem* item = FindItemLocked(SensorIdentifier(sensor));
+    const std::wstring unit = item == nullptr ? DefaultSensorUnit(sensor) : item->Unit();
+    return ToManagedString(FormatValue(sensor->Value.Value, DisplaySensorType(sensor), unit));
+}
+
+bool PowerMonitorPlugin::SetSensorDisplaySettings(ISensor^ sensor, String^ label, String^ unit)
+{
+    if (sensor == nullptr)
+        return false;
+
+    const std::wstring normalizedLabel = String::IsNullOrWhiteSpace(label)
+        ? std::wstring()
+        : ToStdString(label->Trim());
+    const std::wstring normalizedUnit = String::IsNullOrWhiteSpace(unit)
+        ? std::wstring()
+        : ToStdString(unit->Trim());
+    {
+        std::lock_guard lock(itemsMutex_);
+        PowerMonitorItem* item = FindItemLocked(SensorIdentifier(sensor));
+        if (item == nullptr)
+            return false;
+        item->SetDisplaySettings(normalizedLabel, normalizedUnit);
+    }
+    SaveConfig();
+    return true;
+}
+
+bool PowerMonitorPlugin::ResetSensorDisplaySettings(ISensor^ sensor)
+{
+    if (sensor == nullptr)
+        return false;
+    {
+        std::lock_guard lock(itemsMutex_);
+        PowerMonitorItem* item = FindItemLocked(SensorIdentifier(sensor));
+        if (item == nullptr)
+            return false;
+        item->ResetDisplaySettings();
+    }
+    SaveConfig();
+    return true;
+}
+
+void PowerMonitorPlugin::ResetAllSensorDisplaySettings()
+{
+    {
+        std::lock_guard lock(itemsMutex_);
+        for (const auto& item : items_)
+            item->ResetDisplaySettings();
+    }
+    SaveConfig();
 }
 
 bool PowerMonitorPlugin::IsPowerLike(ISensor^ sensor) const
@@ -723,6 +1003,30 @@ std::wstring PowerMonitorPlugin::HardwareSensorName(ISensor^ sensor) const
     return ToStdString(sensor->Hardware->Name) + L" / " +
            ToStdString(static_cast<SensorType>(DisplaySensorType(sensor)).ToString()) + L" / " +
            ToStdString(sensor->Name);
+}
+
+std::wstring PowerMonitorPlugin::DefaultSensorLabel(ISensor^ sensor) const
+{
+    if (sensor == nullptr)
+        return {};
+
+    HardwareType hardwareType = sensor->Hardware->HardwareType;
+    if (hardwareType == HardwareType::Cpu && sensor->SensorType == SensorType::Power &&
+        EqualsAny(sensor->Name, {L"CPU Package", L"Package"}))
+        return L"CPU";
+
+    const bool gpu = hardwareType == HardwareType::GpuNvidia ||
+                     hardwareType == HardwareType::GpuAmd ||
+                     hardwareType == HardwareType::GpuIntel;
+    if (gpu && IsPowerLike(sensor))
+        return L"GPU";
+
+    return ToStdString(sensor->Name);
+}
+
+std::wstring PowerMonitorPlugin::DefaultSensorUnit(ISensor^ sensor) const
+{
+    return sensor == nullptr ? std::wstring() : UnitForType(DisplaySensorType(sensor));
 }
 
 std::wstring PowerMonitorPlugin::ToStdString(String^ value)

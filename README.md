@@ -5,8 +5,11 @@ TrafficMonitor Power Monitor is a standalone TrafficMonitor plugin for displayin
 ## Features
 
 - Automatically selects common CPU and GPU power sensors on first run.
+- Shows selected readings in an expanded summary at the top of the options tree.
 - Provides a complete LibreHardwareMonitor sensor tree.
 - Supports adding and removing any available reading.
+- Supports custom aliases and unit suffixes for every selected reading.
+- Restores default appearance per reading or for all selected readings.
 - Handles NVIDIA `GPU Power` and `GPU Board Power` readings that LibreHardwareMonitor 0.9.6 reports as load sensors.
 - Displays unavailable readings as `--` instead of zero.
 - Stores selections in `PowerMonitor.ini` under the TrafficMonitor plugin configuration directory.
@@ -22,6 +25,8 @@ Automatic selection priorities:
 | AMD GPU | `GPU Package`, `GPU PPT` |
 | Intel GPU | `GPU Total`, `GPU Package`, `GPU Power` |
 
+Common package-power readings use `CPU` or `GPU` as their default alias and `W` as their default unit. Other readings use the LibreHardwareMonitor sensor name and the standard unit for their sensor type.
+
 LibreHardwareMonitor does not currently expose a generic whole-motherboard power reading. Supported PSU or external power-monitor readings remain available in the full sensor tree.
 
 ## Installation
@@ -31,10 +36,13 @@ LibreHardwareMonitor does not currently expose a generic whole-motherboard power
 3. Run `PawnIO_setup.exe` as an administrator if PawnIO 2.2.0 is not already installed.
 4. Restart TrafficMonitor.
 5. Open `Options` > `General Settings` > `Advanced` > `Plugin Management`.
-6. Select `Power Monitor`, open its options, and double-click readings to add or remove them.
-7. Restart TrafficMonitor after changing the selected readings.
+6. Select `Power Monitor` and open its options.
+7. Use the expanded `Selected readings` branch to review enabled readings immediately.
+8. Select a reading to edit its alias or unit, or restore its defaults.
+9. Expand `All sensors` and double-click a sensor to add or remove it.
+10. Restart TrafficMonitor after changing the plugin settings.
 
-TrafficMonitor enumerates plugin items only during startup. The sensor tree saves changes immediately, but a restart is required before newly added items appear or removed items disappear from TrafficMonitor's display settings.
+TrafficMonitor enumerates plugin items and display labels during startup. The plugin saves changes immediately, but a restart is required before they are reflected throughout TrafficMonitor. A custom unit changes the displayed suffix; it does not convert the numeric sensor value. Leaving an alias or unit blank restores its default value.
 
 The resulting directory layout is:
 
@@ -62,7 +70,7 @@ Requirements:
 ```powershell
 ./scripts/Restore-Dependencies.ps1
 msbuild TrafficMonitorPowerMonitor.sln -p:Configuration=Release -p:Platform=x64
-./scripts/Package.ps1 -Platform x64 -Version 1.0.0
+./scripts/Package.ps1 -Platform x64 -Version 1.1.0
 ```
 
 Use `Win32` for the x86 build.
